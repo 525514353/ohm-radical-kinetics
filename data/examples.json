@@ -1,0 +1,162 @@
+[
+{
+"name": "carbamazepine",
+"smiles": "C1=CC=C2C(=C1)C=CC3=CC=CC=C3N2C(=O)N",
+"cid": 2554
+},
+{
+"name": "diclofenac",
+"smiles": "C1=CC=C(C(=C1)CC(=O)O)NC2=C(C=CC=C2Cl)Cl",
+"cid": 3033
+},
+{
+"name": "ibuprofen",
+"smiles": "CC(C)CC1=CC=C(C=C1)C(C)C(=O)O",
+"cid": 3672
+},
+{
+"name": "naproxen",
+"smiles": "C[C@@H](C1=CC2=C(C=C1)C=C(C=C2)OC)C(=O)O",
+"cid": 156391
+},
+{
+"name": "gemfibrozil",
+"smiles": "CC1=CC(=C(C=C1)C)OCCCC(C)(C)C(=O)O",
+"cid": 3463
+},
+{
+"name": "sulfamethoxazole",
+"smiles": "CC1=CC(=NO1)NS(=O)(=O)C2=CC=C(C=C2)N",
+"cid": 5329
+},
+{
+"name": "trimethoprim",
+"smiles": "COC1=CC(=CC(=C1OC)OC)CC2=CN=C(N=C2N)N",
+"cid": 5578
+},
+{
+"name": "metoprolol",
+"smiles": "CC(C)NCC(COC1=CC=C(C=C1)CCOC)O",
+"cid": 4171
+},
+{
+"name": "atenolol",
+"smiles": "CC(C)NCC(COC1=CC=C(C=C1)CC(=O)N)O",
+"cid": 2249
+},
+{
+"name": "propranolol",
+"smiles": "CC(C)NCC(COC1=CC=CC2=CC=CC=C21)O",
+"cid": 4946
+},
+{
+"name": "venlafaxine",
+"smiles": "CN(C)CC(C1=CC=C(C=C1)OC)C2(CCCCC2)O",
+"cid": 5656
+},
+{
+"name": "citalopram",
+"smiles": "CN(C)CCCC1(C2=C(CO1)C=C(C=C2)C#N)C3=CC=C(C=C3)F",
+"cid": 2771
+},
+{
+"name": "amisulpride",
+"smiles": "CCN1CCCC1CNC(=O)C2=CC(=C(C=C2OC)N)S(=O)(=O)CC",
+"cid": 2159
+},
+{
+"name": "hydrochlorothiazide",
+"smiles": "C1NC2=CC(=C(C=C2S(=O)(=O)N1)S(=O)(=O)N)Cl",
+"cid": 3639
+},
+{
+"name": "primidone",
+"smiles": "CCC1(C(=O)NCNC1=O)C2=CC=CC=C2",
+"cid": 4909
+},
+{
+"name": "caffeine",
+"smiles": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+"cid": 2519
+},
+{
+"name": "atrazine",
+"smiles": "CCNC1=NC(=NC(=N1)Cl)NC(C)C",
+"cid": 2256
+},
+{
+"name": "diuron",
+"smiles": "CN(C)C(=O)NC1=CC(=C(C=C1)Cl)Cl",
+"cid": 3120
+},
+{
+"name": "mecoprop",
+"smiles": "CC1=C(C=CC(=C1)Cl)OC(C)C(=O)O",
+"cid": 7153
+},
+{
+"name": "bentazone",
+"smiles": "CC(C)N1C(=O)C2=CC=CC=C2NS1(=O)=O",
+"cid": 2328
+},
+{
+"name": "metolachlor",
+"smiles": "CCC1=CC=CC(=C1N(C(C)COC)C(=O)CCl)C",
+"cid": 4169
+},
+{
+"name": "benzotriazole",
+"smiles": "C1=CC2=NNN=C2C=C1",
+"cid": 7220
+},
+{
+"name": "bisphenol A",
+"smiles": "CC(C)(C1=CC=C(C=C1)O)C2=CC=C(C=C2)O",
+"cid": 6623
+},
+{
+"name": "1,4-dioxane",
+"smiles": "C1COCCO1",
+"cid": 31275
+},
+{
+"name": "methyl tert-butyl ether",
+"smiles": "CC(C)(C)OC",
+"cid": 15413
+},
+{
+"name": "N-nitrosodimethylamine",
+"smiles": "CN(C)N=O",
+"cid": 6124
+},
+{
+"name": "acesulfame",
+"smiles": "CC1=CC(=O)NS(=O)(=O)O1",
+"cid": 36573
+},
+{
+"name": "sucralose",
+"smiles": "C([C@@H]1[C@@H]([C@@H]([C@H]([C@H](O1)O[C@]2([C@H]([C@@H]([C@H](O2)CCl)O)O)CCl)O)O)Cl)O",
+"cid": 71485
+},
+{
+"name": "perfluorooctanoic acid",
+"smiles": "C(=O)(C(C(C(C(C(C(C(F)(F)F)(F)F)(F)F)(F)F)(F)F)(F)F)(F)F)O",
+"cid": 9554
+},
+{
+"name": "tetrachloroethylene",
+"smiles": "C(=C(Cl)Cl)(Cl)Cl",
+"cid": 31373
+},
+{
+"name": "iopromide",
+"smiles": "CN(CC(CO)O)C(=O)C1=C(C(=C(C(=C1I)C(=O)NCC(CO)O)I)NC(=O)COC)I",
+"cid": 3736
+},
+{
+"name": "clarithromycin",
+"smiles": "CC[C@@H]1[C@@]([C@@H]([C@H](C(=O)[C@@H](C[C@@]([C@@H]([C@H]([C@@H]([C@H](C(=O)O1)C)O[C@H]2C[C@@]([C@H]([C@@H](O2)C)O)(C)OC)C)O[C@H]3[C@@H]([C@H](C[C@H](O3)C)N(C)C)O)(C)OC)C)C)O)(C)O",
+"cid": 84029
+}
+]
