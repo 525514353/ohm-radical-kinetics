@@ -120,6 +120,20 @@ def show_plot(fig):
         st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False})
 
 
+def state_name(smiles):
+    """Cation, neutral, zwitterion, anion ... from the formal charges of a protonation state."""
+    m = mol_from(smiles)
+    if m is None:
+        return "state"
+    pos = sum(a.GetFormalCharge() > 0 for a in m.GetAtoms())
+    neg = sum(a.GetFormalCharge() < 0 for a in m.GetAtoms())
+    z = Chem.GetFormalCharge(m)
+    if z == 0:
+        return "zwitterion" if pos and neg else "neutral"
+    base = "cation" if z > 0 else "anion"
+    return {1: base, 2: "di" + base, 3: "tri" + base}.get(abs(z), f"{base} ({z:+d})")
+
+
 def share_color(q):
     """Pale amber -> vermilion (semi-transparent) for relative channel shares 0..1."""
     stops = [(0.0, (1.0, 0.93, 0.80)), (0.4, (0.98, 0.70, 0.42)), (1.0, (0.88, 0.33, 0.18))]
@@ -249,14 +263,14 @@ def fig_ph(res, oxidant, pH, T, band):
         ks = R.log10_k_state[:, i, 0].mean()
         fig.add_trace(go.Scatter(x=[x[0], x[-1]], y=[ks, ks], mode="lines",
                                  line=dict(color=STATE_COLORS[i % 7], width=1.2, dash="dot"),
-                                 name=f"state {i + 1}", hovertemplate=f"state {i + 1}: log k = {ks:.2f}<extra></extra>"),
+                                 name=state_name(s), hovertemplate=f"{state_name(s)}: log k = {ks:.2f}<extra></extra>"),
                       row=1, col=1)
     fig.add_trace(go.Scatter(x=x, y=mu, mode="lines", line=dict(color=COBALT, width=3), name="k_obs (OHM)",
                              hovertemplate="pH %{x:.2f}: log k = %{y:.2f}<extra></extra>"), row=1, col=1)
     for i, s in enumerate(R.states):
         fig.add_trace(go.Scatter(x=x, y=R.alpha[:, i], mode="lines", line=dict(color=STATE_COLORS[i % 7], width=2.2),
                                  fill="tozeroy", fillcolor=_rgba(STATE_COLORS[i % 7], 0.10), showlegend=False,
-                                 name=f"state {i + 1}", hovertemplate=f"state {i + 1}: %{{y:.2f}}<extra></extra>"),
+                                 name=state_name(s), hovertemplate=f"{state_name(s)}: %{{y:.2f}}<extra></extra>"),
                       row=2, col=1)
     phmax = PH_MAX[oxidant]
     for row in (1, 2):
@@ -326,8 +340,17 @@ else:
     which = "rates"
     st.sidebar.caption("SO₄•⁻: OHM initialised with the •OH encoder, 3 seeds, trained on 772 rate constants of "
                        "394 compounds; mean error on unseen compounds 0.41 log units.")
-pH = st.sidebar.slider("pH", 0.0, 14.0, 7.0, 0.1)
-t_c = st.sidebar.slider("Temperature (°C)", 0, 100, 25, 1)
+def _qp(name, cast, default, lo, hi):
+    """Initial value from the URL (?q=...&ph=...&t=...), so that predictions can be shared as links."""
+    try:
+        v = cast(st.query_params.get(name, default))
+        return min(max(v, lo), hi)
+    except (TypeError, ValueError):
+        return default
+
+
+pH = st.sidebar.slider("pH", 0.0, 14.0, _qp("ph", float, 7.0, 0.0, 14.0), 0.1)
+t_c = st.sidebar.slider("Temperature (°C)", 0, 100, _qp("t", int, 25, 0, 100), 1)
 T = t_c + 273.15
 oh_ss = st.sidebar.number_input(f"Steady-state [{OX_LABEL[oxidant]}] for half-lives (M)", min_value=1e-20,
                                 max_value=1e-6, value=1e-12, format="%.1e")
@@ -365,7 +388,7 @@ with tab_one:
     ex = examples()
     names = [e["name"] for e in ex]
     if "query" not in st.session_state:
-        st.session_state["query"] = "carbamazepine"
+        st.session_state["query"] = str(st.query_params.get("q", "carbamazepine"))[:300]
 
     def _pick():
         if st.session_state.get("example", "—") != "—":
@@ -404,7 +427,7 @@ with tab_one:
             if any(abs(v - p) > 1e-6 for v, p in zip(vals, sp0.pkas)):
                 user_pkas = vals
             st.markdown("<span class='small'>" + " → ".join(
-                f"state {i + 1}: <code>{s or 'graph unknown'}</code>" for i, s in enumerate(sp0.states)) + "</span>",
+                f"{state_name(s) if s else 'state'}: <code>{s or 'graph unknown'}</code>" for i, s in enumerate(sp0.states)) + "</span>",
                 unsafe_allow_html=True)
             if sp0.note:
                 st.caption(sp0.note)
@@ -464,7 +487,7 @@ with tab_one:
             R = res["states_T"]
             rows = []
             for i, s in enumerate(R.states):
-                rows.append(dict(state=i + 1, SMILES=s, charge=Chem.GetFormalCharge(mol_from(s)),
+                rows.append(dict(state=f"{i + 1}: {state_name(s)}", SMILES=s, charge=Chem.GetFormalCharge(mol_from(s)),
                                  fraction=round(float(R.alpha[0, i]), 4),
                                  log10_k_act=round(float(R.log10_kact[:, i, 0].mean()), 2),
                                  log10_k_D=round(float(R.log10_kD[i, 0]), 2),
