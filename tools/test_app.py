@@ -31,6 +31,16 @@ for ph, tc in [(0.0, 0), (14.0, 100), (3.0, 5), (10.0, 60)]:
     at.slider[0].set_value(ph)
     at.slider[1].set_value(tc)
     ok &= run(at, f"pH {ph} T {tc}")
+at.slider[0].set_value(7.0)
+at.slider[1].set_value(5)
+next(w for w in at.number_input if w.label.startswith("measured k")).set_value(8.8e9)
+next(w for w in at.checkbox if w.label == "use").check()
+ok &= run(at, "anchored to a measured k (5 C)")
+assert any("anchored to your measurement" in m.value for m in at.markdown), "anchored card missing"
+at.text_input(key="query").set_value("OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F")
+ok &= run(at, "PFOA (mechanism flags)")
+assert any("perfluoroalkyl" in m.value for m in at.markdown), "perfluoro flag missing"
+at.text_input(key="query").set_value("carbamazepine")
 at.sidebar.radio[0].set_value("SO4")
 ok &= run(at, "SO4")
 at.text_input(key="query").set_value("NCC(=O)O")

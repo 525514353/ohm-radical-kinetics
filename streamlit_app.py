@@ -246,10 +246,10 @@ def _layout(fig, h=430):
     return fig
 
 
-def fig_ph(res, oxidant, pH, T, band):
+def fig_ph(res, oxidant, pH, T, band, offset=0.0):
     R = res["vs_ph"]
     x = R.ph
-    mu, sd = R.mean()[:, 0], R.sd()[:, 0]
+    mu, sd = R.mean()[:, 0] + offset, R.sd()[:, 0]
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.66, 0.34], vertical_spacing=0.05)
     if band:
         q = band["q90"]
@@ -258,7 +258,7 @@ def fig_ph(res, oxidant, pH, T, band):
                                  name="90% prediction interval"), row=1, col=1)
     fig.add_trace(go.Scatter(x=np.r_[x, x[::-1]], y=np.r_[mu + sd, (mu - sd)[::-1]], fill="toself",
                              fillcolor="rgba(31,98,176,0.22)", line=dict(width=0), hoverinfo="skip",
-                             name="ensemble ± s.d."), row=1, col=1)
+                             name="model disagreement (ensemble s.d.)"), row=1, col=1)
     for i, s in enumerate(R.states):
         ks = R.log10_k_state[:, i, 0].mean()
         fig.add_trace(go.Scatter(x=[x[0], x[-1]], y=[ks, ks], mode="lines",
@@ -289,10 +289,10 @@ def _rgba(hexc, a):
     return f"rgba({int(hexc[0:2], 16)},{int(hexc[2:4], 16)},{int(hexc[4:6], 16)},{a})"
 
 
-def fig_T(res, oxidant, pH, T):
+def fig_T(res, oxidant, pH, T, offset=0.0):
     R = res["vs_T"]
     tc = R.T - 273.15
-    mu, sd = R.mean()[0], R.sd()[0]
+    mu, sd = R.mean()[0] + offset, R.sd()[0]
     alpha = R.alpha[0]
     kd = np.log10(np.sum(alpha[:, None] * 10 ** R.log10_kD, axis=0))
     kact = np.log10(np.sum(alpha[None, :, None] * 10 ** R.log10_kact, axis=1)).mean(axis=0)
@@ -305,7 +305,7 @@ def fig_T(res, oxidant, pH, T):
                   row=1, col=1)
     fig.add_trace(go.Scatter(x=np.r_[tc, tc[::-1]], y=np.r_[mu + sd, (mu - sd)[::-1]], fill="toself",
                              fillcolor="rgba(31,98,176,0.22)", line=dict(width=0), hoverinfo="skip",
-                             name="ensemble ± s.d."), row=1, col=1)
+                             name="model disagreement (ensemble s.d.)"), row=1, col=1)
     fig.add_trace(go.Scatter(x=tc, y=mu, mode="lines", line=dict(color=COBALT, width=3), name="k_obs (OHM)",
                              hovertemplate="%{x:.0f} °C: log k = %{y:.2f}<extra></extra>"), row=1, col=1)
     ea = -R_KJ * np.gradient(R.log10_kobs[:, 0, :] * math.log(10), 1.0 / R.T, axis=1)
@@ -434,19 +434,59 @@ with tab_one:
         else:
             st.write("No ionisable group in the pH range 0–14: the compound reacts as one state at every pH.")
     res = analyse(smiles, oxidant, which, pH, T, user_pkas) if user_pkas else res0
+    with st.expander("Anchor to a measured rate constant (recommended when you have one)", expanded=False):
+        st.caption("The measurement fixes the level; the model supplies only how the rate constant changes with pH "
+                   "and temperature, which is where the kinetic operators are strongest. Typical use: correct a "
+                   "value measured at 25 °C to cold water, or a value measured at one pH to another.")
+        c_a, c_b, c_c, c_d = st.columns([2, 1, 1, 1])
+        with c_a:
+            k_meas = st.number_input("measured k (M⁻¹ s⁻¹)", min_value=0.0, value=0.0, format="%.3e",
+                                     key=f"kmeas_{res0['parent']}")
+        with c_b:
+            ph_ref = st.number_input("at pH", 0.0, 14.0, 7.0, 0.1, key=f"phref_{res0['parent']}")
+        with c_c:
+            tc_ref = st.number_input("at °C", 0, 100, 25, 1, key=f"tref_{res0['parent']}")
+        with c_d:
+            use_anchor = st.checkbox("use", value=False, key=f"anchor_{res0['parent']}")
+    anchor = None
+    if use_anchor and k_meas > 0:
+        Pz = predictor()
+        rr = Pz.rates(res["sp"], [ph_ref, pH], [tc_ref + 273.15, T], oxidant, which)
+        ref_m, tgt_m = rr.log10_kobs[:, 0, 0], rr.log10_kobs[:, 1, 1]       # members: (pH_ref, T_ref), (pH, T)
+        ratio = tgt_m - ref_m
+        # 90% bound of the temperature part from the error of apparent Ea of unseen compounds (MAE 2.8 kJ/mol,
+        # s.d. ~1.25 MAE for normal errors), plus the members' disagreement on the ratio
+        dT = abs(1.0 / T - 1.0 / (tc_ref + 273.15))
+        u_T = 1.645 * 1.25 * 2.8 * dT / (R_KJ * math.log(10))
+        u = math.sqrt(u_T ** 2 + (1.645 * float(ratio.std())) ** 2)
+        anchor = dict(offset=math.log10(k_meas) - float(ref_m.mean()), ratio=float(ratio.mean()), u90=u)
     at = res["at"]
     mu, sdv = float(at.mean()[0, 0]), float(at.sd()[0, 0])
+    if anchor:
+        mu = math.log10(k_meas) + anchor["ratio"]
     k = 10 ** mu
     band = res["ad"]["band"]
-    q90 = band["q90"] if band else float("nan")
+    q90 = anchor["u90"] if anchor else (band["q90"] if band else float("nan"))
+    unsupported = res["ad"].get("unsupported", False)
     st.markdown(f"#### {title if how != 'smiles' else 'Input structure'}  "
                 f"<span class='small'>parent: <code>{res['parent']}</code></span>", unsafe_allow_html=True)
+    if unsupported:
+        st.error("This structure has neither a C–H bond nor a C=C or aromatic system. •OH could react only by "
+                 "electron transfer or at heteroatoms, which the training data barely cover: the value below is "
+                 "not a supported prediction and no interval is given.")
     a1, a2, a3, a4 = st.columns(4)
     with a1:
-        card(f"k({OX_LABEL[oxidant]}) at pH {pH:.1f}, {t_c} °C", f"{sci(k)}", f"M⁻¹ s⁻¹ · log k = {mu:.2f} ± {sdv:.2f}")
+        lab = "anchored to your measurement" if anchor else f"model disagreement ± {sdv:.2f}"
+        card(f"k({OX_LABEL[oxidant]}) at pH {pH:.1f}, {t_c} °C", f"{sci(k)}", f"M⁻¹ s⁻¹ · log k = {mu:.2f} · {lab}")
     with a2:
-        card("90% prediction interval", f"{sci(10 ** (mu - q90))} – {sci(10 ** (mu + q90))}",
-             f"± {q90:.2f} log units for compounds this similar to the training data")
+        if unsupported and not anchor:
+            card("90% prediction interval", "not supported", "outside the chemistry of the training data")
+        elif anchor:
+            card("90% interval of the correction", f"{sci(10 ** (mu - q90))} – {sci(10 ** (mu + q90))}",
+                 f"± {q90:.2f} log units for the pH/temperature ratio, given your measurement")
+        else:
+            card("90% prediction interval", f"{sci(10 ** (mu - q90))} – {sci(10 ** (mu + q90))}",
+                 f"± {q90:.2f} log units for compounds this similar to the training data (held-out coverage 90%)")
     with a3:
         card(f"half-life at [{OX_LABEL[oxidant]}] = {oh_ss:.0e} M", duration(math.log(2) / (k * oh_ss)),
              f"{OX_LABEL[oxidant]} exposure for {removal}% removal: {sci(-math.log(1 - removal / 100) / k)} M s")
@@ -461,6 +501,9 @@ with tab_one:
     pills.append(f"<span class='pill {'ok' if smax >= 0.55 else 'warn' if smax >= 0.4 else 'bad'}'>nearest "
                  f"training compound: Tanimoto {smax:.2f}</span>")
     pills.append(f"<span class='pill info'>pKa: {res['sp'].source}</span>")
+    if mu < 8.0:
+        pills.append("<span class='pill warn'>slow reaction (log k &lt; 8): the regime with the largest "
+                     "cross-validation errors (about 0.55 log units)</span>")
     for f in ad["flags"]:
         pills.append(f"<span class='pill bad'>{f}</span>")
     st.markdown("<div style='margin:10px 0 4px 0'>" + "".join(pills) + "</div>", unsafe_allow_html=True)
@@ -477,9 +520,10 @@ with tab_one:
     with right:
         t1, t2, t3, t4 = st.tabs(["pH profile", "Temperature", "States", "Site table"])
         with t1:
-            show_plot(fig_ph(res, oxidant, pH, T, band))
+            show_plot(fig_ph(res, oxidant, pH, T, None if (anchor or unsupported) else band,
+                             anchor["offset"] if anchor else 0.0))
         with t2:
-            show_plot(fig_T(res, oxidant, pH, T))
+            show_plot(fig_T(res, oxidant, pH, T, anchor["offset"] if anchor else 0.0))
             st.caption("The apparent activation energy combines the chemical barriers and the viscous flow of water, "
                        "Eₐ = (1 − r) E_chem + r E_D with r = k/k_D: fast reactions inherit the temperature dependence "
                        "of the viscosity of water. Grey bands: outside the training temperatures.")

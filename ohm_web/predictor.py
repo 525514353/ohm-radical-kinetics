@@ -16,7 +16,8 @@ import numpy as np
 from rdkit import Chem, DataStructs
 from rdkit.Chem import rdFingerprintGenerator
 
-from .chem import (R_KJ, T0, canon, element_report, ln_kd, mol_from, neutral_parent, species_fractions_grid)
+from .chem import (R_KJ, T0, canon, element_report, ln_kd, mechanism_report, mol_from, neutral_parent,
+                   species_fractions_grid)
 from .nnet import Ensemble
 from .pka import Speciation, build_speciation
 
@@ -160,6 +161,8 @@ class Predictor:
             lo, hi = (float(x) for x in key.split("-"))
             if lo <= smax < hi:
                 band = dict(bin=key, **q)
-        return dict(in_training=in_train, max_similarity=smax, band=band, flags=element_report(parent),
+        mech, unsupported = mechanism_report(parent)
+        return dict(in_training=in_train, max_similarity=smax, band=band, flags=element_report(parent) + mech,
+                    unsupported=unsupported,
                     neighbours=[dict(name=comp[i]["name"], smiles=comp[i]["smiles"], similarity=float(sims[i]))
                                 for i in order])

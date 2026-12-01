@@ -102,6 +102,30 @@ def element_report(smiles):
     return flags
 
 
+_PERFLUORO = Chem.MolFromSmarts("[CX4](F)(F)[CX4](F)(F)[CX4](F)(F)")
+
+
+def mechanism_report(smiles):
+    """Flags for chemistry that the reaction channels of the training data do not cover.
+    Returns (flags, unsupported): unsupported is True when the molecule has neither a C-H bond nor a C=C / C#C /
+    aromatic system, so that •OH could react only by electron transfer or at heteroatoms."""
+    m = mol_from(smiles)
+    if m is None:
+        return ["unreadable structure"], True
+    flags = []
+    ch = sum(a.GetTotalNumHs() for a in m.GetAtoms() if a.GetSymbol() == "C")
+    pi = any(a.GetIsAromatic() for a in m.GetAtoms()) or any(
+        b.GetBondType() in (Chem.BondType.DOUBLE, Chem.BondType.TRIPLE)
+        and b.GetBeginAtom().GetSymbol() == "C" and b.GetEndAtom().GetSymbol() == "C" for b in m.GetBonds())
+    unsupported = ch == 0 and not pi
+    if unsupported:
+        flags.append("no C–H bond and no C=C or aromatic system: •OH can react only by electron transfer or at "
+                     "heteroatoms, which the training data barely cover; treat the value as unsupported")
+    if m.HasSubstructMatch(_PERFLUORO):
+        flags.append("perfluoroalkyl chain: outside the chemistry of the training data (one short analogue)")
+    return flags, unsupported
+
+
 # ------------------------------------------------------------------ water and diffusion (curation/src/common.py)
 def water_viscosity_mPas(T):
     """Vogel equation for liquid water, 273-373 K (0.5 % vs Kestin 1978)."""
