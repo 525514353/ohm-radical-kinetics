@@ -40,6 +40,8 @@ pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
+Use Python 3.12. `requirements.txt` locks every package, direct and indirect, to the version the app was tested with.
+
 Inference uses NumPy only: the PyTorch weights of the paper were exported, and the exported ensembles reproduce
 every training-record prediction of the original models to within 2 × 10⁻⁶ log units (the export and
 verification scripts are part of the paper's code release). `tools/test_app.py` is a headless smoke test.
