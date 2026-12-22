@@ -1,11 +1,11 @@
 # OHM · radical reactivity in water
 
 A free web application that predicts second-order rate constants of the hydroxyl radical (•OH) — and, as a beta,
-the sulfate radical (SO₄•⁻) — with organic compounds in water, at any pH and temperature.
+the sulfate radical (SO₄•⁻) — with organic compounds in water, as a function of pH and temperature.
 
 OHM is a graph neural network whose output is computed by the kinetic laws of radical reactions in water. The
 network learns only what the laws leave open: for every heavy atom of every protonation state, the rate constant
-at 25 °C and the activation barrier of its reaction channel. Fixed, differentiable operators then compute the
+at 25 °C and the activation barrier of its reaction channel. The laws, fixed and differentiable, then compute the
 observable:
 
 * **parallel channels** — the reactive sites of a molecule add up;
@@ -13,13 +13,15 @@ observable:
   molecular size and the viscosity of water;
 * **acid–base speciation** — protonation states are mixed by their equilibrium fractions at the pH.
 
-By construction, no prediction exceeds the encounter limit, no pH response appears for a compound that cannot
-ionise, and the temperature dependence of fast reactions follows the viscosity of water.
+By construction, no prediction exceeds the computed encounter limit, no pH response appears for a compound that
+cannot ionise, and the closer a reaction is to the encounter limit, the more of its temperature dependence comes
+from the viscosity of water.
 
 ## What the app gives
 
 * the rate constant at the chosen pH and temperature, with the ensemble spread and a similarity-conditional 90%
-  prediction interval from cross-validation;
+  prediction interval from cross-validation (cut at 1.25 times the encounter limit, above which no measured value
+  of the training data lies);
 * the full pH profile with the protonation states, and the temperature dependence from 0 to 100 °C with the
   encounter limit, the chemical step and the apparent activation energy;
 * the share of each reactive site in the rate constant (validated on measured site distributions of 48 compounds);
@@ -51,7 +53,7 @@ verification scripts are part of the paper's code release). `tools/test_app.py` 
 | path | content |
 |---|---|
 | `streamlit_app.py` | user interface |
-| `ohm_web/` | features, kinetic operators, pKa assignment, NumPy network |
+| `ohm_web/` | features, kinetic laws, pKa assignment, NumPy network |
 | `data/weights_*.npz` | final ensembles: •OH with site observations (default), •OH rate constants only, SO₄•⁻ |
 | `data/pka_table_*.json` | protonation states and pKa values of the curated compounds |
 | `data/training_*.json` | training compounds for the applicability domain |

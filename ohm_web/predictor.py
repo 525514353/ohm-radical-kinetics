@@ -1,5 +1,5 @@
-"""Predictions of OHM for any organic compound: the network supplies the site parameters, the fixed kinetic
-operators compute the rate constant at any pH and temperature.
+"""Predictions of OHM for organic compounds: the network supplies the site parameters, the fixed kinetic laws
+compute the rate constant as a function of pH and temperature.
 
   channels     k_act,s(T) = sum_a exp(ln k298_a - E_a/R (1/T - 1/298.15))      (parallel sites of a state s)
   encounter    1/k_s = 1/k_act,s + 1/k_D,s(T)                                  (series with diffusion)
@@ -23,7 +23,8 @@ from .pka import Speciation, build_speciation
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 LN10 = math.log(10.0)
-MIN_FRACTION = 1e-4
+MIN_FRACTION = 1e-6                             # states below this fraction carry less than 0.1 % of any rate constant
+CAP = 1.25                                      # upper end of the prediction intervals, times the encounter limit
 
 ENSEMBLES = {
     "OH": {"sites": "weights_oh_sites.npz", "rates": "weights_oh.npz"},
@@ -139,6 +140,12 @@ class Predictor:
         x = 1.0 / np.asarray(T)
         y = np.asarray(log10_k) * LN10
         return -R_KJ * np.gradient(y, x)
+
+    @staticmethod
+    def interval(log10_k, q, log10_kD):
+        """Prediction interval in log10 units. The upper end is cut at CAP times the encounter limit: no measured
+        value of the training data lies above it."""
+        return log10_k - q, np.minimum(log10_k + q, np.asarray(log10_kD) + math.log10(CAP))
 
     # ------------------------------------------------------------ applicability domain
     def _fps(self, oxidant):

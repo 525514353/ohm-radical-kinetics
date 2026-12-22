@@ -1,11 +1,11 @@
-"""OHM web application: rate constants of hydroxyl and sulfate radicals with organic compounds in water,
-at any pH and temperature, from a graph network whose output is computed by the kinetic laws.
+"""OHM web application: rate constants of hydroxyl and sulfate radicals with organic compounds in water, as a
+function of pH and temperature, from a graph network whose output is computed by the kinetic laws.
 
 Run locally:  streamlit run streamlit_app.py
 """
 from __future__ import annotations
 
-import io
+import html
 import json
 import math
 import re
@@ -19,13 +19,14 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 from rdkit import Chem
+from rdkit.Chem import rdDepictor
 from rdkit.Chem.Draw import rdMolDraw2D
 
 from ohm_web.chem import R_KJ, T0, canon, mol_from, water_viscosity_mPas
 from ohm_web.pka import with_user_pkas
 from ohm_web.predictor import PH_MAX, T_RANGE, Predictor
 
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 HERE = Path(__file__).resolve().parent
 COBALT, VERMILION, TEAL, GOLD, PLUM, INK, INK3, MIST = ("#1f62b0", "#e1532f", "#119e86", "#e3a627", "#8b55a6",
                                                          "#1a1a1a", "#8a8a8a", "#f2f4f7")
@@ -33,28 +34,34 @@ STATE_COLORS = ["#2f6db3", "#e1532f", "#119e86", "#8b55a6", "#e3a627", "#56616d"
 OX_LABEL = {"OH": "•OH", "SO4": "SO₄•⁻"}
 
 st.set_page_config(page_title="OHM · radical kinetics in water", page_icon="💧", layout="wide",
-                   initial_sidebar_state="expanded")
+                   initial_sidebar_state="collapsed")
 
 st.markdown("""
 <style>
-.block-container {padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1320px;}
-.hero {background: linear-gradient(115deg, #0e2a52 0%, #1f62b0 55%, #3fa7c9 100%); border-radius: 18px;
-       padding: 22px 28px 20px 28px; color: #fff; margin-bottom: 18px;}
-.hero h1 {color: #fff; font-size: 1.75rem; margin: 0 0 4px 0; font-weight: 700; letter-spacing: -0.01em;}
-.hero p {color: #e6eef8; margin: 0; font-size: 0.98rem;}
-.hero .stats {display: flex; gap: 26px; margin-top: 14px; flex-wrap: wrap;}
-.hero .stat b {font-size: 1.25rem; display: block; color: #fff;}
-.hero .stat span {font-size: 0.78rem; color: #cfe0f3; text-transform: uppercase; letter-spacing: 0.04em;}
-.card {background: #f6f8fb; border: 1px solid #e3e8ef; border-radius: 14px; padding: 14px 16px; height: 100%;}
-.card .lab {font-size: 0.74rem; color: #5b6573; text-transform: uppercase; letter-spacing: 0.05em;}
-.card .val {font-size: 1.45rem; font-weight: 700; color: #102a4c; margin-top: 2px; line-height: 1.2;}
-.card .sub {font-size: 0.80rem; color: #5b6573; margin-top: 3px;}
+.block-container {padding-top: 2.4rem; padding-bottom: 3rem; max-width: 1180px;}
+.hero {background: linear-gradient(115deg, #0e2a52 0%, #1b5fb4 58%, #3fa7c9 100%); border-radius: 16px;
+       padding: 16px 24px 15px 24px; color: #fff; margin-bottom: 14px; display: flex; gap: 30px;
+       align-items: center; justify-content: space-between; flex-wrap: wrap;}
+.hero .txt {flex: 1 1 380px;}
+.hero h1 {color: #fff; font-size: 1.55rem; margin: 0 0 3px 0; padding: 0; font-weight: 700; letter-spacing: -0.01em;}
+.hero p {color: #e6eef8; margin: 0; font-size: 0.92rem; line-height: 1.4;}
+.hero .stats {display: flex; gap: 22px;}
+.hero .stat b {font-size: 1.30rem; display: block; color: #fff; line-height: 1.2;}
+.hero .stat span {font-size: 0.76rem; color: #cfe0f3; display: block; max-width: 7.5rem; line-height: 1.25;}
+.cards {display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 2px 0 12px 0;}
+@media (max-width: 760px) {.cards {grid-template-columns: repeat(2, 1fr);}}
+.card {background: #f6f8fb; border: 1px solid #e3e8ef; border-radius: 12px; padding: 11px 14px;}
+.card.main {background: #eaf1fb; border-color: #c9dbf3;}
+.card .lab {font-size: 0.80rem; color: #5b6573;}
+.card .val {font-size: 1.32rem; font-weight: 700; color: #102a4c; margin-top: 1px; line-height: 1.25;}
+.card .sub {font-size: 0.78rem; color: #5b6573; margin-top: 3px; line-height: 1.35;}
 .pill {display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
-       margin-right: 6px;}
+       margin: 0 6px 4px 0;}
 .pill.ok {background: #e3f4ee; color: #0d7a63;} .pill.warn {background: #fff2dc; color: #a2620b;}
 .pill.bad {background: #fde6e2; color: #b2321c;} .pill.info {background: #e7effa; color: #1f4f8f;}
+.name {font-size: 1.30rem; font-weight: 700; margin-right: 10px;}
 .small {font-size: 0.82rem; color: #5b6573;}
-.molbox {background: #fff; border: 1px solid #e3e8ef; border-radius: 14px; padding: 6px;}
+.molbox {background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 6px;}
 footer {visibility: hidden;}
 </style>
 """, unsafe_allow_html=True)
@@ -108,9 +115,11 @@ def duration(s):
     return f"{s:.3g} s"
 
 
-def card(label, value, sub=""):
-    st.markdown(f'<div class="card"><div class="lab">{label}</div><div class="val">{value}</div>'
-                f'<div class="sub">{sub}</div></div>', unsafe_allow_html=True)
+def cards(rows):
+    st.markdown('<div class="cards">' + "".join(
+        f'<div class="card{" main" if i == 0 else ""}"><div class="lab">{lab}</div><div class="val">{val}</div>'
+        f'<div class="sub">{sub}</div></div>' for i, (lab, val, sub) in enumerate(rows)) + "</div>",
+        unsafe_allow_html=True)
 
 
 def show_plot(fig):
@@ -153,16 +162,23 @@ def responsive(svg):
     return svg
 
 
-def mol_svg(smiles, shares=None, w=430, h=330, legend=""):
+def mol_svg(smiles, shares=None, w=430, h=None, legend=""):
     m = Chem.MolFromSmiles(smiles)
     if m is None:
         return ""
+    rdDepictor.Compute2DCoords(m)
+    rdDepictor.NormalizeDepiction(m)                              # long axis horizontal
+    rdDepictor.StraightenDepiction(m)
+    if h is None:                                                 # height of the box from the shape of the molecule
+        xy = m.GetConformer().GetPositions()[:, :2]
+        span = xy.max(axis=0) - xy.min(axis=0) + 2.6
+        h = int(np.clip(w * span[1] / span[0], 190, 360))
     d = rdMolDraw2D.MolDraw2DSVG(w, h)
     o = d.drawOptions()
     o.clearBackground = False
-    o.padding = 0.07
+    o.padding = 0.05
     o.bondLineWidth = 2
-    o.annotationFontScale = 0.72
+    o.annotationFontScale = 0.80
     o.legendFontSize = 15
     o.fillHighlights = True
     hl, colors, radii = [], {}, {}
@@ -237,7 +253,7 @@ def analyse(smiles, oxidant, which, pH, T, user_pkas=None):
 
 # ---------------------------------------------------------------------------------------------- figures
 def _layout(fig, h=430):
-    fig.update_layout(height=h, margin=dict(l=60, r=20, t=30, b=50), plot_bgcolor="white", paper_bgcolor="white",
+    fig.update_layout(height=h, margin=dict(l=56, r=12, t=26, b=44), plot_bgcolor="white", paper_bgcolor="white",
                       font=dict(family="Inter, Helvetica, Arial, sans-serif", size=13, color=INK),
                       legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(size=12)),
                       hovermode="x unified")
@@ -252,20 +268,21 @@ def fig_ph(res, oxidant, pH, T, band, offset=0.0):
     mu, sd = R.mean()[:, 0] + offset, R.sd()[:, 0]
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.66, 0.34], vertical_spacing=0.05)
     if band:
-        q = band["q90"]
-        fig.add_trace(go.Scatter(x=np.r_[x, x[::-1]], y=np.r_[mu + q, (mu - q)[::-1]], fill="toself",
+        kd = np.log10(np.sum(R.alpha * 10 ** R.log10_kD[:, 0], axis=1))
+        lo90, hi90 = predictor().interval(mu, band["q90"], kd)
+        fig.add_trace(go.Scatter(x=np.r_[x, x[::-1]], y=np.r_[hi90, lo90[::-1]], fill="toself",
                                  fillcolor="rgba(31,98,176,0.08)", line=dict(width=0), hoverinfo="skip",
-                                 name="90% prediction interval"), row=1, col=1)
+                                 name="90% interval"), row=1, col=1)
     fig.add_trace(go.Scatter(x=np.r_[x, x[::-1]], y=np.r_[mu + sd, (mu - sd)[::-1]], fill="toself",
                              fillcolor="rgba(31,98,176,0.22)", line=dict(width=0), hoverinfo="skip",
-                             name="model disagreement (ensemble s.d.)"), row=1, col=1)
+                             name="ensemble s.d."), row=1, col=1)
     for i, s in enumerate(R.states):
         ks = R.log10_k_state[:, i, 0].mean()
         fig.add_trace(go.Scatter(x=[x[0], x[-1]], y=[ks, ks], mode="lines",
                                  line=dict(color=STATE_COLORS[i % 7], width=1.2, dash="dot"),
                                  name=state_name(s), hovertemplate=f"{state_name(s)}: log k = {ks:.2f}<extra></extra>"),
                       row=1, col=1)
-    fig.add_trace(go.Scatter(x=x, y=mu, mode="lines", line=dict(color=COBALT, width=3), name="k_obs (OHM)",
+    fig.add_trace(go.Scatter(x=x, y=mu, mode="lines", line=dict(color=COBALT, width=3), name="k (OHM)",
                              hovertemplate="pH %{x:.2f}: log k = %{y:.2f}<extra></extra>"), row=1, col=1)
     for i, s in enumerate(R.states):
         fig.add_trace(go.Scatter(x=x, y=R.alpha[:, i], mode="lines", line=dict(color=STATE_COLORS[i % 7], width=2.2),
@@ -281,7 +298,7 @@ def fig_ph(res, oxidant, pH, T, band, offset=0.0):
     fig.update_yaxes(title_text=f"log₁₀ k  (M⁻¹ s⁻¹), {T - 273.15:.0f} °C", row=1, col=1)
     fig.update_yaxes(title_text="fraction", range=[0, 1.05], row=2, col=1)
     fig.update_xaxes(title_text="pH", range=[0, 14], row=2, col=1)
-    return _layout(fig, 520)
+    return _layout(fig, 410)
 
 
 def _rgba(hexc, a):
@@ -305,8 +322,8 @@ def fig_T(res, oxidant, pH, T, offset=0.0):
                   row=1, col=1)
     fig.add_trace(go.Scatter(x=np.r_[tc, tc[::-1]], y=np.r_[mu + sd, (mu - sd)[::-1]], fill="toself",
                              fillcolor="rgba(31,98,176,0.22)", line=dict(width=0), hoverinfo="skip",
-                             name="model disagreement (ensemble s.d.)"), row=1, col=1)
-    fig.add_trace(go.Scatter(x=tc, y=mu, mode="lines", line=dict(color=COBALT, width=3), name="k_obs (OHM)",
+                             name="ensemble s.d."), row=1, col=1)
+    fig.add_trace(go.Scatter(x=tc, y=mu, mode="lines", line=dict(color=COBALT, width=3), name="k (OHM)",
                              hovertemplate="%{x:.0f} °C: log k = %{y:.2f}<extra></extra>"), row=1, col=1)
     ea = -R_KJ * np.gradient(R.log10_kobs[:, 0, :] * math.log(10), 1.0 / R.T, axis=1)
     eD = -R_KJ * np.gradient(np.log(R.T / np.array([water_viscosity_mPas(t) for t in R.T])), 1.0 / R.T)
@@ -314,7 +331,7 @@ def fig_T(res, oxidant, pH, T, offset=0.0):
                              name="apparent Eₐ", hovertemplate="%{x:.0f} °C: Eₐ = %{y:.1f} kJ/mol<extra></extra>"),
                   row=2, col=1)
     fig.add_trace(go.Scatter(x=tc, y=eD, mode="lines", line=dict(color=VERMILION, width=1.6, dash="dash"),
-                             name="viscous floor E_D (T/η)", hovertemplate="%{x:.0f} °C: E_D = %{y:.1f}<extra></extra>"),
+                             name="diffusion in water, E_D", hovertemplate="%{x:.0f} °C: E_D = %{y:.1f}<extra></extra>"),
                   row=2, col=1)
     lo, hi = T_RANGE[oxidant]
     for row in (1, 2):
@@ -324,22 +341,10 @@ def fig_T(res, oxidant, pH, T, offset=0.0):
     fig.update_yaxes(title_text=f"log₁₀ k  (M⁻¹ s⁻¹), pH {pH:.1f}", row=1, col=1)
     fig.update_yaxes(title_text="Eₐ (kJ mol⁻¹)", row=2, col=1, rangemode="tozero")
     fig.update_xaxes(title_text="temperature (°C)", range=[0, 100], row=2, col=1)
-    return _layout(fig, 540)
+    return _layout(fig, 450)
 
 
-# ---------------------------------------------------------------------------------------------- sidebar
-st.sidebar.markdown("### Settings")
-oxidant = st.sidebar.radio("Oxidant", ["OH", "SO4"], format_func=lambda o: {"OH": "hydroxyl radical  •OH",
-                                                                           "SO4": "sulfate radical  SO₄•⁻  (beta)"}[o])
-if oxidant == "OH":
-    which = st.sidebar.radio("Model", ["sites", "rates"], format_func=lambda w: {
-        "sites": "OHM + site observations (default)", "rates": "OHM, rate constants only"}[w],
-        help="Both ensembles predict rate constants equally well in cross-validation; the default one was also "
-             "trained on the measured site distributions of 48 compounds and gives better site shares.")
-else:
-    which = "rates"
-    st.sidebar.caption("SO₄•⁻: OHM initialised with the •OH encoder, 3 seeds, trained on 772 rate constants of "
-                       "394 compounds; mean error on unseen compounds 0.41 log units.")
+# ---------------------------------------------------------------------------------------------- header, settings
 def _qp(name, cast, default, lo, hi):
     """Initial value from the URL (?q=...&ph=...&t=...), so that predictions can be shared as links."""
     try:
@@ -349,37 +354,51 @@ def _qp(name, cast, default, lo, hi):
         return default
 
 
-pH = st.sidebar.slider("pH", 0.0, 14.0, _qp("ph", float, 7.0, 0.0, 14.0), 0.1)
-t_c = st.sidebar.slider("Temperature (°C)", 0, 100, _qp("t", int, 25, 0, 100), 1)
-T = t_c + 273.15
-oh_ss = st.sidebar.number_input(f"Steady-state [{OX_LABEL[oxidant]}] for half-lives (M)", min_value=1e-20,
-                                max_value=1e-6, value=1e-12, format="%.1e")
-removal = st.sidebar.slider("Target removal for the oxidant exposure (%)", 50, 99, 90, 1)
-if pH > PH_MAX[oxidant]:
-    st.sidebar.warning(f"Above pH {PH_MAX[oxidant]} the oxidant itself changes "
-                       + ("(•OH ⇌ O•⁻, pKa 11.9)" if oxidant == "OH" else "(SO₄•⁻ + OH⁻ → •OH)")
-                       + "; the model was not trained there.")
-lo, hi = T_RANGE[oxidant]
-if not lo <= T <= hi:
-    st.sidebar.info(f"Training temperatures span {lo - 273.15:.0f}–{hi - 273.15:.0f} °C. Outside this range the "
-                    "kinetic operators keep predictions physically admissible, but they are extrapolations.")
-st.sidebar.markdown("---")
-st.sidebar.caption(f"OHM web v{APP_VERSION} · predictions are for research use and come with the uncertainty shown.")
-
-# ---------------------------------------------------------------------------------------------- header
-st.markdown(f"""
+st.markdown("""
 <div class="hero">
-  <h1>OHM · radical reactivity in water</h1>
-  <p>Second-order rate constants of {OX_LABEL[oxidant]} with organic compounds at any pH and temperature, from a
-  graph network whose output is computed by the kinetic laws: parallel reactive sites, diffusional encounter in
-  series and acid–base speciation.</p>
+  <div class="txt">
+    <h1>OHM · radical reactivity in water</h1>
+    <p>Rate constants of organic compounds as a function of pH and temperature, and the atoms that react, from a graph
+    network whose output is computed by the laws of aqueous kinetics.</p>
+  </div>
   <div class="stats">
     <div class="stat"><b>1,195</b><span>training compounds</span></div>
     <div class="stat"><b>2,798</b><span>audited rate constants</span></div>
-    <div class="stat"><b>0.20 log</b><span>error on unseen compounds</span></div>
-    <div class="stat"><b>pH 0–11 · 0–100 °C</b><span>within the encounter limit by construction</span></div>
+    <div class="stat"><b>0.20</b><span>log units, mean error for unseen compounds</span></div>
   </div>
 </div>""", unsafe_allow_html=True)
+
+s1, s2, s3, s4 = st.columns([3.1, 3.4, 3.4, 2.1], vertical_alignment="center", gap="medium")
+with s1:
+    oxidant = st.radio("Oxidant", ["OH", "SO4"], horizontal=True, key="oxidant",
+                       format_func=lambda o: {"OH": "•OH", "SO4": "SO₄•⁻ (beta)"}[o])
+with s2:
+    pH = st.slider("pH", 0.0, 14.0, _qp("ph", float, 7.0, 0.0, 14.0), 0.1, key="pH")
+with s3:
+    t_c = st.slider("Temperature (°C)", 0, 100, _qp("t", int, 25, 0, 100), 1, key="t_c")
+with s4:
+    with st.popover("More settings", use_container_width=True):
+        if oxidant == "OH":
+            which = st.radio("Model", ["sites", "rates"], key="which", format_func=lambda w: {
+                "sites": "OHM + site observations (default)", "rates": "OHM, rate constants only"}[w],
+                help="Both ensembles predict rate constants equally well in cross-validation; the default one was "
+                     "also trained on the measured site distributions of 48 compounds and gives better site shares.")
+        else:
+            which = "rates"
+            st.caption("SO₄•⁻: OHM initialised with the •OH encoder, 3 seeds, trained on 772 rate constants of "
+                       "394 compounds; mean error on unseen compounds 0.41 log units.")
+        oh_ss = st.number_input(f"Steady-state [{OX_LABEL[oxidant]}] for half-lives (M)", min_value=1e-20,
+                                max_value=1e-6, value=1e-12, format="%.1e", key="oh_ss")
+        removal = st.slider("Target removal for the exposure (%)", 50, 99, 90, 1, key="removal")
+T = t_c + 273.15
+if pH > PH_MAX[oxidant]:
+    st.warning(f"Above pH {PH_MAX[oxidant]} the oxidant itself changes "
+               + ("(•OH ⇌ O•⁻, pKa 11.9)" if oxidant == "OH" else "(SO₄•⁻ + OH⁻ → •OH)")
+               + "; the model was not trained there.")
+lo, hi = T_RANGE[oxidant]
+if not lo <= T <= hi:
+    st.info(f"Training temperatures span {lo - 273.15:.0f}–{hi - 273.15:.0f} °C. Outside this range the predictions "
+            "stay within the encounter limit, but they are extrapolations.")
 
 tab_one, tab_batch, tab_about = st.tabs(["Single compound", "Batch prediction", "About the model"])
 
@@ -406,13 +425,15 @@ with tab_one:
     if smiles is None:
         st.error("The input is neither a valid SMILES nor a name PubChem can resolve.")
         st.stop()
+    results, options = st.container(), st.container()          # the options are read first and shown last
     res0 = analyse(smiles, oxidant, which, pH, T)
     if res0 is None:
         st.error("This structure could not be processed.")
         st.stop()
     sp0 = res0["sp"]
     user_pkas = None
-    with st.expander(f"Protonation states and pKa values  ·  source: {sp0.source}", expanded=False):
+    with options.expander(f"Protonation states and pKa values  ·  source: {sp0.source}", expanded=False):
+        st.markdown(f"<span class='small'>parent compound: <code>{res0['parent']}</code></span>", unsafe_allow_html=True)
         if sp0.pkas:
             st.caption("Stepwise pKa at 25 °C of the fully protonated form (ascending). Training compounds use "
                        "the values the model was trained with; other compounds use the IUPAC Digitized pKa "
@@ -434,10 +455,12 @@ with tab_one:
         else:
             st.write("No ionisable group in the pH range 0–14: the compound reacts as one state at every pH.")
     res = analyse(smiles, oxidant, which, pH, T, user_pkas) if user_pkas else res0
-    with st.expander("Anchor to a measured rate constant (recommended when you have one)", expanded=False):
+    with options.expander("Anchor to a measured rate constant (recommended when you have one)", expanded=False):
         st.caption("The measurement fixes the level; the model supplies only how the rate constant changes with pH "
-                   "and temperature, which is where the kinetic operators are strongest. Typical use: correct a "
-                   "value measured at 25 °C to cold water, or a value measured at one pH to another.")
+                   "and temperature. Typical use: correct a value measured at 25 °C to cold water, or a value "
+                   "measured at one pH to another. For treatment calculations correct the rate constants of the "
+                   "scavengers (organic matter, carbonate) as well: they also fall in cold water, and correcting "
+                   "only the micropollutant overstates the oxidant demand.")
         c_a, c_b, c_c, c_d = st.columns([2, 1, 1, 1])
         with c_a:
             k_meas = st.number_input("measured k (M⁻¹ s⁻¹)", min_value=0.0, value=0.0, format="%.3e",
@@ -468,108 +491,109 @@ with tab_one:
     band = res["ad"]["band"]
     q90 = anchor["u90"] if anchor else (band["q90"] if band else float("nan"))
     unsupported = res["ad"].get("unsupported", False)
-    st.markdown(f"#### {title if how != 'smiles' else 'Input structure'}  "
-                f"<span class='small'>parent: <code>{res['parent']}</code></span>", unsafe_allow_html=True)
-    if unsupported:
-        st.error("This structure has neither a C–H bond nor a C=C or aromatic system. •OH could react only by "
-                 "electron transfer or at heteroatoms, which the training data barely cover: the value below is "
-                 "not a supported prediction and no interval is given.")
-    a1, a2, a3, a4 = st.columns(4)
-    with a1:
-        lab = "anchored to your measurement" if anchor else f"model disagreement ± {sdv:.2f}"
-        card(f"k({OX_LABEL[oxidant]}) at pH {pH:.1f}, {t_c} °C", f"{sci(k)}", f"M⁻¹ s⁻¹ · log k = {mu:.2f} · {lab}")
-    with a2:
+    with results:
+        if unsupported:
+            st.error("This structure has neither a C–H bond nor a C=C or aromatic system. •OH could react only by "
+                     "electron transfer or at heteroatoms, which the training data barely cover: the value below is "
+                     "not a supported prediction and no interval is given.")
+        ad = res["ad"]
+        pills = []
+        if ad["in_training"]:
+            pills.append("<span class='pill ok'>in the training data</span>")
+        smax = ad["max_similarity"]
+        pills.append(f"<span class='pill {'ok' if smax >= 0.55 else 'warn' if smax >= 0.4 else 'bad'}'>nearest "
+                     f"other training compound: Tanimoto {smax:.2f}</span>")
+        pills.append(f"<span class='pill info'>pKa: {res['sp'].source}</span>")
+        if mu < 8.0:
+            pills.append("<span class='pill warn'>slow reaction (log k &lt; 8): cross-validation errors are largest here "
+                         "(about 0.55 log units), and the 90% interval covers only about two thirds of the values</span>")
+        for f in ad["flags"]:
+            pills.append(f"<span class='pill bad'>{f}</span>")
+        head = title if how != "smiles" else "Input structure"
+        st.markdown(f"<div style='margin:2px 0 6px 0'><span class='name'>{html.escape(str(head))}</span>" + "".join(pills)
+                    + "</div>", unsafe_allow_html=True)
+        lab = "anchored to your measurement" if anchor else f"ensemble s.d. {sdv:.2f}"
+        rows = [(f"k({OX_LABEL[oxidant]}) at pH {pH:.1f}, {t_c} °C", sci(k), f"M⁻¹ s⁻¹; log k = {mu:.2f}, {lab}")]
         if unsupported and not anchor:
-            card("90% prediction interval", "not supported", "outside the chemistry of the training data")
+            rows.append(("90% interval", "not supported", "outside the chemistry of the training data"))
         elif anchor:
-            card("90% interval of the correction", f"{sci(10 ** (mu - q90))} – {sci(10 ** (mu + q90))}",
-                 f"± {q90:.2f} log units for the pH/temperature ratio, given your measurement")
+            rows.append(("90% interval of the correction", f"{sci(10 ** (mu - q90))} – {sci(10 ** (mu + q90))}",
+                         f"± {q90:.2f} log units for the change with pH and temperature, given your measurement"))
         else:
-            card("90% prediction interval", f"{sci(10 ** (mu - q90))} – {sci(10 ** (mu + q90))}",
-                 f"± {q90:.2f} log units for compounds this similar to the training data (held-out coverage 90%)")
-    with a3:
-        card(f"half-life at [{OX_LABEL[oxidant]}] = {oh_ss:.0e} M", duration(math.log(2) / (k * oh_ss)),
-             f"{OX_LABEL[oxidant]} exposure for {removal}% removal: {sci(-math.log(1 - removal / 100) / k)} M s")
-    with a4:
-        card("encounter limit and apparent Eₐ", f"k/k_D = {res['r']:.2f}",
-             f"Eₐ = {res['ea_app']:.1f} kJ mol⁻¹ (viscous part {res['r'] * res['e_D']:.1f}; E_D = {res['e_D']:.1f})")
-    ad = res["ad"]
-    pills = []
-    if ad["in_training"]:
-        pills.append("<span class='pill ok'>in the training data</span>")
-    smax = ad["max_similarity"]
-    pills.append(f"<span class='pill {'ok' if smax >= 0.55 else 'warn' if smax >= 0.4 else 'bad'}'>nearest "
-                 f"training compound: Tanimoto {smax:.2f}</span>")
-    pills.append(f"<span class='pill info'>pKa: {res['sp'].source}</span>")
-    if mu < 8.0:
-        pills.append("<span class='pill warn'>slow reaction (log k &lt; 8): the regime with the largest "
-                     "cross-validation errors (about 0.55 log units)</span>")
-    for f in ad["flags"]:
-        pills.append(f"<span class='pill bad'>{f}</span>")
-    st.markdown("<div style='margin:10px 0 4px 0'>" + "".join(pills) + "</div>", unsafe_allow_html=True)
+            lo90, hi90 = predictor().interval(mu, q90, math.log10(res["kd"]))
+            rows.append(("90% interval", f"{sci(10 ** lo90)} – {sci(10 ** float(hi90))}",
+                         f"± {q90:.2f} log units at this similarity" + (", cut at 1.25 k<sub>D</sub>" if hi90 < mu + q90 else "")))
+        rows += [(f"half-life at {sci(oh_ss)} M {OX_LABEL[oxidant]}", duration(math.log(2) / (k * oh_ss)),
+                  f"exposure for {removal}% removal: {sci(-math.log(1 - removal / 100) / k)} M s"),
+                 ("encounter limit, apparent Eₐ", f"k/k<sub>D</sub> = {res['r']:.2f}",
+                  f"Eₐ = {res['ea_app']:.1f} kJ mol⁻¹, of which {res['r'] * res['e_D']:.1f} from diffusion")]
+        cards(rows)
 
-    left, right = st.columns([5, 7])
-    with left:
-        j = int(np.argmax(at.alpha[0]))
-        st.markdown(f"**Reactive sites** of the dominant state at pH {pH:.1f} ({100 * at.alpha[0][j]:.0f}%)")
-        st.markdown(f"<div class='molbox'>{mol_svg(res['dom'], res['shares'])}</div>", unsafe_allow_html=True)
-        st.caption("Shares of the chemical rate constant carried by each atom's channel at the chosen temperature "
-                   "(atoms above 3% labelled). Validated against measured site distributions of 48 compounds "
-                   "(typical deviation 8 percentage points with the default model); positions on electron-poor "
-                   "rings and addition versus abstraction are the least reliable.")
-    with right:
-        t1, t2, t3, t4 = st.tabs(["pH profile", "Temperature", "States", "Site table"])
-        with t1:
-            show_plot(fig_ph(res, oxidant, pH, T, None if (anchor or unsupported) else band,
-                             anchor["offset"] if anchor else 0.0))
-        with t2:
-            show_plot(fig_T(res, oxidant, pH, T, anchor["offset"] if anchor else 0.0))
-            st.caption("The apparent activation energy combines the chemical barriers and the viscous flow of water, "
-                       "Eₐ = (1 − r) E_chem + r E_D with r = k/k_D: fast reactions inherit the temperature dependence "
-                       "of the viscosity of water. Grey bands: outside the training temperatures.")
-        with t3:
-            R = res["states_T"]
-            rows = []
-            for i, s in enumerate(R.states):
-                rows.append(dict(state=f"{i + 1}: {state_name(s)}", SMILES=s, charge=Chem.GetFormalCharge(mol_from(s)),
-                                 fraction=round(float(R.alpha[0, i]), 4),
-                                 log10_k_act=round(float(R.log10_kact[:, i, 0].mean()), 2),
-                                 log10_k_D=round(float(R.log10_kD[i, 0]), 2),
-                                 log10_k_state=round(float(R.log10_k_state[:, i, 0].mean()), 2),
-                                 sd=round(float(R.log10_k_state[:, i, 0].std()), 2)))
-            st.dataframe(pd.DataFrame(rows), hide_index=True)
-            st.caption("k_act: chemical step (sum of the site channels); k_D: diffusional encounter limit; "
-                       "k_state: both in series, 1/k = 1/k_act + 1/k_D. The observable is the fraction-weighted sum.")
-        with t4:
-            m = Chem.MolFromSmiles(res["dom"])
-            rows = [dict(atom=a.GetIdx(), element=a.GetSymbol(), H=a.GetTotalNumHs(), aromatic=a.GetIsAromatic(),
-                         share_pct=round(100 * float(res["shares"][a.GetIdx()]), 1),
-                         sd_pct=round(100 * float(res["shares_sd"][a.GetIdx()]), 1),
-                         barrier_kJ=round(float(res["barrier"][a.GetIdx()]), 1),
-                         log10_k298=round(float(res["lnk298"][a.GetIdx()] / math.log(10)), 2))
-                    for a in m.GetAtoms()]
-            st.dataframe(pd.DataFrame(rows).sort_values("share_pct", ascending=False), hide_index=True)
-            st.caption("Per-atom channel parameters learned by the network (ensemble mean). The channels are fitted to "
-                       "total rate constants (and, for the default model, to 48 measured site distributions); "
-                       "treat individual barriers as latent quantities, not measured values.")
+        left, right = st.columns([5, 7])
+        with left:
+            j = int(np.argmax(at.alpha[0]))
+            st.markdown(f"**Reactive sites** of the dominant state at pH {pH:.1f} ({100 * at.alpha[0][j]:.0f}%)")
+            st.markdown(f"<div class='molbox'>{mol_svg(res['dom'], res['shares'])}</div>", unsafe_allow_html=True)
+            st.caption("Shares of the chemical rate constant carried by each atom's channel at the chosen temperature "
+                       "(atoms above 3% labelled). Validated against measured site distributions of 48 compounds "
+                       "(8–11 percentage points for compounds withheld from training); positions on electron-poor "
+                       "rings and addition versus abstraction are the least reliable.")
+        with right:
+            t1, t2, t3, t4 = st.tabs(["pH profile", "Temperature", "States", "Site table"])
+            with t1:
+                show_plot(fig_ph(res, oxidant, pH, T, None if (anchor or unsupported) else band,
+                                 anchor["offset"] if anchor else 0.0))
+            with t2:
+                show_plot(fig_T(res, oxidant, pH, T, anchor["offset"] if anchor else 0.0))
+                st.caption("The apparent activation energy combines the chemical barriers and diffusion through water, "
+                           "Eₐ = (1 − r) E_chem + r E_D with r = k/k_D: the faster a reaction, the more of its temperature "
+                           "dependence comes from the viscosity of water. Grey bands: outside the training temperatures.")
+            with t3:
+                R = res["states_T"]
+                rows = []
+                for i, s in enumerate(R.states):
+                    rows.append(dict(state=f"{i + 1}: {state_name(s)}", SMILES=s, charge=Chem.GetFormalCharge(mol_from(s)),
+                                     fraction=round(float(R.alpha[0, i]), 4),
+                                     log10_k_act=round(float(R.log10_kact[:, i, 0].mean()), 2),
+                                     log10_k_D=round(float(R.log10_kD[i, 0]), 2),
+                                     log10_k_state=round(float(R.log10_k_state[:, i, 0].mean()), 2),
+                                     sd=round(float(R.log10_k_state[:, i, 0].std()), 2)))
+                st.dataframe(pd.DataFrame(rows), hide_index=True)
+                st.caption("k_act: chemical step (sum of the site channels); k_D: diffusional encounter limit; "
+                           "k_state: both in series, 1/k = 1/k_act + 1/k_D. The observable is the fraction-weighted sum.")
+            with t4:
+                m = Chem.MolFromSmiles(res["dom"])
+                rows = [dict(atom=a.GetIdx(), element=a.GetSymbol(), H=a.GetTotalNumHs(), aromatic=a.GetIsAromatic(),
+                             share_pct=round(100 * float(res["shares"][a.GetIdx()]), 1),
+                             sd_pct=round(100 * float(res["shares_sd"][a.GetIdx()]), 1),
+                             barrier_kJ=round(float(res["barrier"][a.GetIdx()]), 1),
+                             log10_k298=round(float(res["lnk298"][a.GetIdx()] / math.log(10)), 2))
+                        for a in m.GetAtoms()]
+                st.dataframe(pd.DataFrame(rows).sort_values("share_pct", ascending=False), hide_index=True)
+                st.caption("Per-atom channel parameters learned by the network (ensemble mean). The channels are fitted to "
+                           "total rate constants (and, for the default model, to 48 measured site distributions); "
+                           "treat individual barriers as latent quantities, not measured values.")
 
-    st.markdown("##### Applicability domain")
-    c1, c2 = st.columns([2, 5])
-    with c1:
-        if band:
-            st.markdown(f"Similarity bin **{band['bin']}** of the cross-validation: 68% of errors below "
-                        f"**{band['q68']:.2f}**, 90% below **{band['q90']:.2f}**, 95% below "
-                        f"**{band['q95']:.2f}** log units.")
-        st.caption("Errors grow as compounds become less similar to any training compound (Morgan fingerprints, "
-                   "radius 2). Below a similarity of 0.4 treat predictions as order-of-magnitude estimates.")
-    with c2:
-        cols = st.columns(len(ad["neighbours"]))
-        for col, nb in zip(cols, ad["neighbours"]):
-            with col:
-                st.markdown(f"<div class='molbox'>{mol_svg(nb['smiles'], w=170, h=130)}</div>", unsafe_allow_html=True)
-                st.caption(f"{nb['name'][:28] or nb['smiles'][:28]} · {nb['similarity']:.2f}")
+        st.markdown("##### Applicability domain")
+        c1, c2 = st.columns([2, 5])
+        with c1:
+            if band:
+                st.markdown(f"Similarity bin **{band['bin']}** of the cross-validation: 68% of errors below "
+                            f"**{band['q68']:.2f}**, 90% below **{band['q90']:.2f}**, 95% below "
+                            f"**{band['q95']:.2f}** log units.")
+            st.caption("Errors grow as compounds become less similar to any training compound (Morgan fingerprints, "
+                       "radius 2). Below a similarity of 0.4 treat predictions as order-of-magnitude estimates.")
+        with c2:
+            cols = st.columns(len(ad["neighbours"]))
+            for col, nb in zip(cols, ad["neighbours"]):
+                with col:
+                    st.markdown(f"<div class='molbox'>{mol_svg(nb['smiles'], w=170, h=130)}</div>", unsafe_allow_html=True)
+                    st.caption(f"{nb['name'][:28] or nb['smiles'][:28]} · {nb['similarity']:.2f}")
+    kd90 = math.log10(res["kd"])
+    pi90 = ([10 ** (mu - q90), 10 ** (mu + q90)] if anchor else None if unsupported else
+            [10 ** float(v) for v in predictor().interval(mu, q90, kd90)])
     report = dict(input=query, parent=res["parent"], oxidant=oxidant, model=which, pH=pH, T_C=t_c,
-                  log10_k=round(mu, 3), log10_k_sd=round(sdv, 3), k=k, pi90=[10 ** (mu - q90), 10 ** (mu + q90)],
+                  log10_k=round(mu, 3), log10_k_sd=round(sdv, 3), k=k, pi90=pi90,
                   k_over_kD=round(res["r"], 3), Ea_apparent_kJ=round(res["ea_app"], 2), pkas=res["sp"].pkas,
                   pka_source=res["sp"].source, max_similarity=round(smax, 3), in_training=ad["in_training"],
                   version=APP_VERSION)
@@ -579,7 +603,7 @@ with tab_one:
 # ---------------------------------------------------------------------------------------------- batch
 with tab_batch:
     st.markdown("Upload a CSV with a column **smiles** (optional: **name**, **pH**, **T_C**), or paste SMILES "
-                "one per line. Missing pH and temperature take the values of the sidebar.")
+                "one per line. Missing pH and temperature take the values set above.")
     up = st.file_uploader("CSV file", type=["csv"])
     pasted = st.text_area("…or paste SMILES", height=120, placeholder="CC(=O)Oc1ccccc1C(=O)O\nOc1ccccc1")
     if st.button("Predict", type="primary"):
@@ -606,9 +630,11 @@ with tab_batch:
                     rt = P.rates(sp, [ph_i], [t_i], oxidant, which)
                     adr = P.applicability(parent, oxidant)
                     m_, s_ = float(rt.mean()[0, 0]), float(rt.sd()[0, 0])
-                    q = adr["band"]["q90"] if adr["band"] else float("nan")
+                    q = adr["band"]["q90"] if adr["band"] and not adr["unsupported"] else float("nan")
+                    kd_ = math.log10(float(np.sum(rt.alpha[0] * 10 ** rt.log10_kD[:, 0])))
+                    lo_, hi_ = P.interval(m_, q, kd_)
                     row.update(parent=parent, log10_k=round(m_, 3), log10_k_sd=round(s_, 3), k=10 ** m_,
-                               k_low90=10 ** (m_ - q), k_high90=10 ** (m_ + q),
+                               k_low90=10 ** lo_, k_high90=10 ** float(hi_),
                                max_similarity=round(adr["max_similarity"], 3), in_training=adr["in_training"],
                                pka_source=sp.source, pkas=";".join(f"{p:.2f}" for p in sp.pkas),
                                flags="; ".join(adr["flags"]))
@@ -626,8 +652,8 @@ with tab_about:
     st.markdown("""
 #### What the model computes
 OHM is a graph neural network that learns only what the kinetic laws leave open: for every heavy atom of every
-protonation state, a rate constant at 25 °C and an activation barrier of its reaction channel. Fixed, differentiable
-operators compute the observable from these quantities:
+protonation state, a rate constant at 25 °C and an activation barrier of its reaction channel. The laws of aqueous
+kinetics, fixed and differentiable, compute the observable from these quantities:
 """)
     st.latex(r"k_{\mathrm{act},s}(T)=\sum_{a\in s}k_a^{298}\,e^{-\frac{E_a}{R}\left(\frac1T-\frac1{298.15}\right)},\quad"
              r"\frac1{k_s}=\frac1{k_{\mathrm{act},s}}+\frac1{k_{\mathrm{D},s}(T)},\quad"
@@ -635,9 +661,9 @@ operators compute the observable from these quantities:
     st.markdown("""
 The encounter limit $k_\\mathrm{D}$ follows from the molecular size and the viscosity of water
 (Smoluchowski with Stokes–Einstein-type diffusion; a Debye factor for the charged SO₄•⁻); the fractions
-$\\alpha_s$ follow from the pKa values. By construction no prediction exceeds the encounter limit, no pH response
-appears for a compound that cannot ionise, and the apparent activation energy never falls below what the viscosity
-of water imposes on a diffusion-limited reaction.
+$\\alpha_s$ follow from the pKa values. By construction no prediction exceeds the computed encounter limit, no pH
+response appears for a compound that cannot ionise, and the apparent activation energy never falls below the part
+that diffusion contributes, $r E_\\mathrm{D}$.
 
 #### Training data and accuracy
 * **•OH:** 2,798 audited aqueous rate constants of 1,195 compounds (1,598 protonation states), 275–358 K and
@@ -653,7 +679,10 @@ of water imposes on a diffusion-limited reaction.
 * pKa values are taken at 25 °C at all temperatures; for compounds outside the training data they come from the
   IUPAC dataset or are estimated (mean error 0.86 units) and can be edited.
 * Site shares are latent quantities fitted to total rate constants and 48 measured site distributions.
-* Aqueous phase only; no ionic-strength or matrix effects (carbonate, natural organic matter) are modelled.
+* Aqueous phase only; no ionic-strength or matrix effects (carbonate, natural organic matter) are modelled. In
+  scavenged water the rate constants of the scavengers fall with temperature too: correct both, or neither.
+* The 90% intervals hold for the records as a whole; for slow reactions (k below 10⁸ M⁻¹ s⁻¹) they cover only about
+  two thirds of the held-out values.
 
 #### Citation, data and licences
 If you use OHM, please cite the accompanying article (details will be added on publication). Code: MIT licence.
